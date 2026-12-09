@@ -199,3 +199,77 @@ def test_sus_detection_without_false_positives():
     notes = chord([0, 4, 7]) + [Note(1.0, 0.25, 72 + 2, 80)]
     assert detect_chord(notes, 0, 4) == (0, "maj")
     assert set(COMPLEXITY_PENALTY) == {"sus2", "sus4", "add9"}
+
+
+# ----------------------------------------------------------------- v0.3: sound, fretboard, picked styles
+import numpy as np
+
+from guitarist.fretboard import assign_strings, positions
+from guitarist.synth import SR, pluck, render, write_wav
+from guitarist.voicings import TUNING
+
+
+def test_rebuild_notes_know_their_string_and_fret():
+    for style in STYLES:
+        res = process(block_chords(), Options(style=style))
+        assert res.notes
+        for n in res.notes:
+            assert 0 <= n.string <= 5 and n.fret >= 0
+            assert n.pitch == TUNING[n.string] + n.fret, (style, n)
+
+
+def test_picked_styles_are_single_notes_that_ring():
+    for style in ("arpeggio_roll", "travis_pick"):
+        res = process(block_chords(), Options(style=style, variation=0))
+        starts = sorted(round(n.start, 2) for n in res.notes if n.start < 4.0)
+        assert len(starts) >= 6 and len(set(starts)) >= 5      # one string at a time, not block chords
+        assert max(n.dur for n in res.notes) > 2.0             # notes ring on
+
+
+def test_plain_chords_by_default_and_sus_on_request():
+    sus = MidiData([Note(b * 4.0, 3.9, 48 + p, 80) for b in range(2) for p in (0, 5, 7)], 100.0, (4, 4), 480)
+    assert progression_text(process(sus, Options()).chords).count("sus") == 0
+    assert "sus4" in progression_text(process(sus, Options(extended_chords=True)).chords)
+
+
+def test_assign_strings_gives_playable_unique_positions():
+    notes = [Note(0.0, 1.0, p, 80) for p in (40, 47, 52, 56, 59, 64)] + [Note(1.0, 1.0, 76, 80)]
+    assign_strings(notes)
+    for n in notes:
+        assert n.pitch == TUNING[n.string] + n.fret
+    assert len({n.string for n in notes[:6]}) == 6                # a 6-note chord uses six strings
+    assert all(f <= 22 for _, f in positions(88))
+
+
+def test_pluck_is_in_tune_and_decays():
+    for pitch in (40, 52, 64, 76):
+        smp = pluck(pitch)[int(0.05 * SR):int(0.55 * SR)]
+        want = SR / (440.0 * 2 ** ((pitch - 69) / 12.0))          # expected period in samples
+        lags = np.arange(int(want * 0.8), int(want * 1.2))
+        ac = np.array([np.dot(smp[:-l], smp[l:]) for l in lags])
+        got = lags[int(np.argmax(ac))]
+        assert abs(got - want) / want < 0.02, (pitch, got, want)
+    p = pluck(52)
+    early = np.sqrt(np.mean(p[int(0.1 * SR):int(0.2 * SR)] ** 2))
+    late = np.sqrt(np.mean(p[int(2.0 * SR):int(2.1 * SR)] ** 2))
+    assert late < early * 0.3
+
+
+def test_render_and_wav_roundtrip(tmp_path):
+    res = process(block_chords(), Options(style="acoustic_strum", keyswitches={"strum_down": 24}))
+    audio = render(res.notes, res.tempo_bpm)
+    assert audio.dtype == np.float32 and 0.1 < np.abs(audio).max() <= 0.93
+    assert len(audio) / SR > 4 * 4 * 60 / 100              # at least the 16 beats of music
+    path = tmp_path / "x.wav"
+    write_wav(str(path), audio)
+    import wave
+    with wave.open(str(path)) as w:
+        assert w.getframerate() == SR and w.getnframes() == len(audio)
+    assert render([], 100.0).shape[0] == SR                 # empty input does not crash
+
+
+def test_quiet_bars_keep_all_picked_notes():
+    d = verse_chorus()
+    res = process(d, Options(style="travis_pick", variation=0))
+    quiet_bar = {n.string for n in res.notes if 8.0 <= n.start < 12.0}
+    assert len(quiet_bar) >= 3 and max(quiet_bar) >= 4          # treble strings still played in the verse

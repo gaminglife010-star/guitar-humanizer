@@ -13,6 +13,8 @@ class Note:
     dur: float        # beats
     pitch: int        # MIDI note number
     vel: int = 90
+    string: int = -1  # 0 = low E ... 5 = high e; -1 = not assigned (see fretboard.assign_strings)
+    fret: int = -1
 
 
 @dataclass

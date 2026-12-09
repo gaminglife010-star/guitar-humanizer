@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from .chords import ChordSpan, detect_progression
 from .midi_io import MidiData, Note
 from .styles import Style, get_style
-from .voicings import chord_name, to_midi, voicing
+from .voicings import TUNING, chord_name, voicing
 
 LOW, HIGH = 40, 88  # E2 .. E6, playable guitar range
 
@@ -28,6 +28,7 @@ class Options:
     bpm: Optional[float] = None           # output tempo (audio input: used to re-time the notes)
     seed: Optional[int] = 1
     follow_energy: bool = True            # rebuild: quieter/sparser where the source is, fuller in loud parts
+    extended_chords: bool = False         # rebuild: allow sus2 / sus4 / add9 chords (off = plain chords only)
     variation: float = 0.5                # rebuild: 0..1 fills, anticipated chord changes, dropped ghost strums
     keyswitches: Dict[str, int] = field(default_factory=dict)
 
@@ -128,7 +129,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
 
     end_beat = max(n.start + n.dur for n in data.notes)
     total = math.ceil(end_beat / bpb - 1e-6) * bpb
-    chords = detect_progression(data.notes, total, opts.chord_beats)
+    chords = detect_progression(data.notes, total, opts.chord_beats, extended=opts.extended_chords)
 
     key = int(round(bpb))
     if key not in style.patterns:
@@ -152,7 +153,8 @@ def rebuild(data: MidiData, opts: Options) -> Result:
         bar = bi * bpb
         bar_end = bar + bpb
         e = energy[bi] if energy else 0.7
-        hits = _thin(pattern, e) if energy else pattern
+        # strums get sparser in quiet bars; picked patterns keep every note and just play softer
+        hits = _thin(pattern, e) if (energy and has_strums) else pattern
         vscale = (0.85 + 0.2 * e) if energy else 1.0
         jump = energy is not None and bi > 0 and e - energy[bi - 1] > 0.3   # section gets louder
         bar_events = []
@@ -204,7 +206,9 @@ def rebuild(data: MidiData, opts: Options) -> Result:
                     and (nxt.root, nxt.quality) != (span.root, span.quality)
                     and rng.random() < 0.6 * var):
                 use = nxt
-        pitches = to_midi(voicing(use.root, use.quality, opts.prefer_open))
+        # (string, fret, pitch) for each played string, bass to treble
+        pitches = [(si, f, TUNING[si] + f)
+                   for si, f in enumerate(voicing(use.root, use.quality, opts.prefer_open)) if f >= 0]
         jitter = ms_to_beats(rng.uniform(-timing_ms, timing_ms), bpm)
         t0 = max(0.0, t + sw + jitter)
         # harder strums sweep across the strings a little faster
@@ -229,7 +233,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
 
         later = [s for s in strum_times if s > t + 1e-6]
         next_strum = later[0] if later else use.end
-        for pitch, delay, vscale_s in order:
+        for (string, fret, pitch), delay, vscale_s in order:
             ns = t0 + delay
             v = _clamp_vel((vel + rng.gauss(0, vel_var)) * vscale_s)
             if kind == "M":
@@ -241,7 +245,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
                 dur = max(min(style.ring_beats, use.end - ns), 0.1)
             else:
                 dur = max(min(next_strum, use.end) - ns + 0.02, 0.08)
-            notes.append(Note(ns, dur, pitch, v))
+            notes.append(Note(ns, dur, pitch, v, string, fret))
 
     fix_overlaps(notes)
     return Result(notes, chords, bpm, data.time_sig, ks_notes)

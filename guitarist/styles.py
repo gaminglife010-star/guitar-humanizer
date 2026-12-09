@@ -57,6 +57,26 @@ STYLES: Dict[str, Style] = {
         },
         strum_ms=9, up_strings=4, timing_ms=6, vel_var=6, ring_beats=1.5,
     ),
+    "arpeggio_roll": Style(
+        "arpeggio_roll", "Rolling arpeggio up and back down the strings, every note rings",
+        steps_per_bar={4: 8, 3: 6},
+        patterns={
+            4: [(0, "p0", 92), (1, "p1", 60), (2, "p2", 64), (3, "p3", 68),
+                (4, "p-1", 78), (5, "p3", 66), (6, "p2", 62), (7, "p1", 58)],
+            3: [(0, "p0", 92), (1, "p2", 62), (2, "p3", 66), (3, "p-1", 76), (4, "p3", 64), (5, "p2", 60)],
+        },
+        strum_ms=0, sustain_beats=4.0, timing_ms=9, vel_var=7,
+    ),
+    "travis_pick": Style(
+        "travis_pick", "Thumb alternates bass strings while fingers pick the top: folk fingerstyle",
+        steps_per_bar={4: 8, 3: 6},
+        patterns={
+            4: [(0, "p0", 94), (1, "p-2", 62), (2, "p1", 78), (3, "p-1", 66),
+                (4, "p0", 88), (5, "p-2", 60), (6, "p1", 76), (7, "p-1", 64)],
+            3: [(0, "p0", 94), (1, "p-2", 62), (2, "p-1", 66), (3, "p1", 80), (4, "p-2", 62), (5, "p-1", 64)],
+        },
+        strum_ms=0, sustain_beats=3.0, timing_ms=9, vel_var=7,
+    ),
     "ballad": Style(
         "ballad", "Slow, soft strum that lets the chord ring: D - D - - U",
         steps_per_bar={4: 8, 3: 6},

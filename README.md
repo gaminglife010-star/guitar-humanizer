@@ -31,16 +31,20 @@ Tkinter ships with the python.org installer for Windows (tick "tcl/tk" when inst
 
 ## Use
 
-**GUI (Phase 2):**
+**GUI:**
 
 ```powershell
 python gui.py
 ```
 
-1. Browse to a `.mid` (or audio) file.
+1. Browse to a `.mid` (or audio) file, or paste its path.
 2. Pick a style and mode.
 3. Click **Make it play like a guitarist**.
-4. Drag `<yourfile>_guitar.mid` onto a track with your guitar instrument.
+4. Click **Play** to hear it as a plucked guitar. The fretboard lights up note by note and the tab scrolls (click the tab to choose where Play starts).
+5. **Save MIDI as...** to choose where the guitar MIDI goes (it is also saved next to your input as `<yourfile>_guitar.mid`), or **Export WAV...** to save the preview sound.
+6. Drag the MIDI onto a track with your guitar instrument (Ample Guitar etc.).
+
+The built-in sound is a simple plucked-string synth for previewing the playing. Your real guitar library will sound better.
 
 **Command line (Phase 1):**
 
@@ -61,6 +65,8 @@ python -m guitarist song.mid --keyswitch strum_down=24 --keyswitch strum_up=25
 | `fingerpicking` | Gentle arpeggio, strings ring together |
 | `uplifting_pop` | Bright, driving 16th-feel strum |
 | `ballad` | Slow, soft strum that lets the chord ring |
+| `arpeggio_roll` | Rolling arpeggio up and back down the strings, every note rings |
+| `travis_pick` | Folk fingerstyle: thumb alternates bass strings, fingers pick the top |
 
 | Mode | Does |
 |---|---|
@@ -71,15 +77,15 @@ python -m guitarist song.mid --keyswitch strum_down=24 --keyswitch strum_up=25
 
 - **Audio input:** the tempo guess is rough. Pass `--bpm` (GUI: BPM box) for best results. Clean solo guitar converts far better than a full mix.
 - **Keyswitches:** every Ample library maps articulations differently. See `profiles/ample_guitar_m.json`, fill in the note numbers from your plugin, and pass them with `--keyswitch` or in the GUI.
-- **Chord types:** major, minor, 7, maj7, min7, sus2, sus4, add9. Slash chords are not detected yet.
+- **Chord types:** major, minor, 7, maj7, min7. Tick *Allow sus / add9 chords* (CLI `--extended-chords`) to also detect sus2, sus4, add9. Slash chords are not detected yet.
 - **Windows exe:** GitHub Actions builds `GuitarHumanizer.exe` (see `.github/workflows/build.yml`). It handles MIDI only; audio import needs `basic-pitch`, so run from source for that, or convert audio to MIDI in your DAW first.
 - Time signatures: 4/4 and 3/4 patterns included.
 
 ## Roadmap
 
 - [x] Phase 1: engine + CLI
-- [x] Phase 2: GUI with piano-roll preview
-- [ ] Audio preview inside the app (FluidSynth + soundfont)
+- [x] Phase 2: GUI with fretboard + tab preview, Play, Save MIDI, Export WAV (built-in plucked-string synth)
+- [ ] Better preview sound (soundfont / sample-based)
 - [x] Ballad style, sus/add9 chords, dynamics that follow the song, phrase fills
 - [ ] More styles: country, reggae chop, lead-line slides and hammer-ons
 - [ ] Phase 3: VST3 plugin (JUCE) so it runs live in your DAW

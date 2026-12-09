@@ -56,6 +56,8 @@ CHORD_TONES = {
     "sus2": (0, 2, 7), "sus4": (0, 5, 7), "add9": (0, 2, 4, 7),
 }
 
+BASIC_QUALITIES = ("maj", "min", "7", "maj7", "min7")
+
 # Extra cost when picking a colourful chord, so a passing melody note
 # does not turn every plain triad into a sus/add9 chord.
 COMPLEXITY_PENALTY = {"sus2": 0.15, "sus4": 0.15, "add9": 0.20}

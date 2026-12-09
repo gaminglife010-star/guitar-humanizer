@@ -34,6 +34,7 @@ def main(argv=None) -> int:
     p.add_argument("--no-open-chords", action="store_true", help="always use barre shapes")
     p.add_argument("--variation", type=float, default=0.5,
                    help="0 - 1: fills, anticipated chord changes, dropped ghost strums (rebuild mode)")
+    p.add_argument("--extended-chords", action="store_true", help="also detect sus2 / sus4 / add9 chords")
     p.add_argument("--no-follow-energy", action="store_true",
                    help="play every bar at the same intensity instead of following the song's loud/quiet parts")
     p.add_argument("--seed", type=int, default=1)
@@ -45,6 +46,7 @@ def main(argv=None) -> int:
                    timing_ms=a.timing_ms, vel_var=a.vel_var, swing=a.swing,
                    prefer_open=not a.no_open_chords, bpm=a.bpm, seed=a.seed,
                    variation=a.variation, follow_energy=not a.no_follow_energy,
+                   extended_chords=a.extended_chords,
                    keyswitches=parse_keyswitches(a.keyswitch))
     try:
         info = run(a.input, a.output, opts)
