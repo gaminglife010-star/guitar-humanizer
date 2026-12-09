@@ -28,6 +28,7 @@ class Options:
     bpm: Optional[float] = None           # output tempo (audio input: used to re-time the notes)
     seed: Optional[int] = 1
     follow_energy: bool = True            # rebuild: quieter/sparser where the source is, fuller in loud parts
+    genre_chords: bool = True             # rebuild: use the style's chord colours (jazz maj7, blues 7th ...)
     extended_chords: bool = False         # rebuild: allow sus2 / sus4 / add9 chords (off = plain chords only)
     variation: float = 0.5                # rebuild: 0..1 fills, anticipated chord changes, dropped ghost strums
     keyswitches: Dict[str, int] = field(default_factory=dict)
@@ -50,15 +51,29 @@ def ms_to_beats(ms: float, bpm: float) -> float:
 
 
 def fix_overlaps(notes: List[Note], gap: float = 0.01) -> None:
-    """Same pitch must never overlap, or the second note-off cuts the next note short."""
+    """Same pitch must never overlap, or the second note-off cuts the next note short.
+
+    Two hits of the same string at (almost) the same moment collapse into the louder one.
+    """
     by_pitch: Dict[int, List[Note]] = {}
     for n in notes:
         by_pitch.setdefault(n.pitch, []).append(n)
     for lst in by_pitch.values():
         lst.sort(key=lambda n: n.start)
-        for a, b in zip(lst, lst[1:]):
+        keep = [lst[0]]
+        for b in lst[1:]:
+            a = keep[-1]
+            if b.start - a.start < 0.03:
+                if b.vel > a.vel:
+                    keep[-1] = b
+                    a.dur = 0.0
+                else:
+                    b.dur = 0.0
+                continue
             if a.start + a.dur > b.start - gap:
                 a.dur = max(b.start - gap - a.start, 0.02)
+            keep.append(b)
+    notes[:] = [n for n in notes if n.dur > 0]
 
 
 def _fold(pitch: int) -> int:
@@ -83,7 +98,7 @@ def _params(opts: Options, style: Style):
 
 
 def _articulation(kind: str) -> str:
-    return {"D": "strum_down", "U": "strum_up", "M": "mute"}.get(kind, "pick")
+    return {"D": "strum_down", "Q": "strum_down", "U": "strum_up", "M": "mute"}.get(kind, "pick")
 
 
 # --------------------------------------------------------------------------- rebuild
@@ -130,6 +145,10 @@ def rebuild(data: MidiData, opts: Options) -> Result:
     end_beat = max(n.start + n.dur for n in data.notes)
     total = math.ceil(end_beat / bpb - 1e-6) * bpb
     chords = detect_progression(data.notes, total, opts.chord_beats, extended=opts.extended_chords)
+    if opts.genre_chords and style.quality_map:      # genre colour: jazz/lofi maj7, blues dominant 7th ...
+        for sp in chords:
+            if sp.root is not None and sp.quality in style.quality_map:
+                sp.quality = style.quality_map[sp.quality]
 
     key = int(round(bpb))
     if key not in style.patterns:
@@ -172,7 +191,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
             sw = swing * step_len if step % 2 == 1 else 0.0
             bar_events.append((t, kind, v, sw))
         if has_strums and bpb >= 3 and bi % 4 == 3 and e >= 0.3 and rng.random() < 0.5 * var:
-            bar_events = [ev for ev in bar_events if ev[0] < bar_end - 1.0 - 1e-6]   # end-of-phrase fill
+            bar_events = [ev for ev in bar_events if ev[0] + ev[3] < bar_end - 1.0 - 0.2]   # end-of-phrase fill
             bar_events += [(bar_end - 1.0, "D", 90 * vscale, 0.0),
                            (bar_end - 0.5, "D", 80 * vscale, 0.0),
                            (bar_end - 0.25, "U", 66 * vscale, 0.0)]
@@ -191,7 +210,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
     notes: List[Note] = []
     ks_notes: List[Note] = []
     last_art = None
-    strum_times = [e[0] for e in events if e[1] in ("D", "U", "M")]
+    strum_times = [e[0] for e in events if e[1] in ("D", "U", "M", "Q")]
 
     for i, (t, kind, vel, sw) in enumerate(events):
         span = span_at(t)
@@ -209,7 +228,7 @@ def rebuild(data: MidiData, opts: Options) -> Result:
         # (string, fret, pitch) for each played string, bass to treble
         pitches = [(si, f, TUNING[si] + f)
                    for si, f in enumerate(voicing(use.root, use.quality, opts.prefer_open)) if f >= 0]
-        jitter = ms_to_beats(rng.uniform(-timing_ms, timing_ms), bpm)
+        jitter = ms_to_beats(rng.uniform(-timing_ms, timing_ms) + style.lay_back_ms, bpm)
         t0 = max(0.0, t + sw + jitter)
         # harder strums sweep across the strings a little faster
         spread = ms_to_beats(strum_ms * (1.3 - 0.6 * min(vel, 127) / 127.0), bpm)
@@ -219,6 +238,8 @@ def rebuild(data: MidiData, opts: Options) -> Result:
         elif kind == "U":
             top = pitches[-style.up_strings:][::-1]
             order = [(p, j * spread * 0.8, 1.0 - 0.03 * j) for j, p in enumerate(top)]
+        elif kind == "Q":
+            order = [(p, i2 * spread * 0.6, 1.0 - 0.02 * i2) for i2, p in enumerate(pitches[-4:])]
         elif kind == "M":
             order = [(p, i2 * spread * 0.5, 1.0) for i2, p in enumerate(pitches)]
         else:  # single string
@@ -238,6 +259,8 @@ def rebuild(data: MidiData, opts: Options) -> Result:
             v = _clamp_vel((vel + rng.gauss(0, vel_var)) * vscale_s)
             if kind == "M":
                 dur = 0.12
+            elif kind[0] != "p" and style.short_beats > 0:
+                dur = max(min(style.short_beats, use.end - ns), 0.06)       # chops
             elif style.sustain_beats > 0:
                 dur = max(min(style.sustain_beats, use.end - ns), 0.1)
             elif style.ring_beats > 0:

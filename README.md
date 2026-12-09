@@ -67,6 +67,19 @@ python -m guitarist song.mid --keyswitch strum_down=24 --keyswitch strum_up=25
 | `ballad` | Slow, soft strum that lets the chord ring |
 | `arpeggio_roll` | Rolling arpeggio up and back down the strings, every note rings |
 | `travis_pick` | Folk fingerstyle: thumb alternates bass strings, fingers pick the top |
+| `blues_shuffle` | Swung shuffle strum, dominant 7th chords |
+| `soul` | Soul / R&B: 16th chicken-scratch chops, soft 7th chords |
+| `hiphop` | Boom-bap: sparse, laid-back minor-7th chords that ring |
+| `lofi` | Lo-fi chill: soft swung arpeggio, jazzy 7ths, behind the beat |
+| `jazz` | Short four-string chords on every beat (Freddie Green comping) |
+| `classical` | Classic nylon-style arpeggio, all notes ringing |
+| `bossa_nova` | Thumb bass with syncopated chord stabs |
+| `reggae` | Short upstroke skank chops on the off-beats |
+| `country` | Boom-chick: bass, strum, 5th, strum |
+| `funk` | Tight 16th chops with muted scratches |
+| `rock` | Driving, accented eighth-note down-strums |
+
+Genre styles also colour the chords (jazz/lo-fi/soul/hip-hop get maj7 and m7, blues/funk get dominant 7ths). Untick *Use the genre's chord colours* (CLI `--plain-chords`) to keep the chords exactly as detected. The new genre patterns are written for 4/4; in 3/4 they are squeezed into the bar.
 
 | Mode | Does |
 |---|---|

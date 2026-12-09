@@ -273,3 +273,59 @@ def test_quiet_bars_keep_all_picked_notes():
     res = process(d, Options(style="travis_pick", variation=0))
     quiet_bar = {n.string for n in res.notes if 8.0 <= n.start < 12.0}
     assert len(quiet_bar) >= 3 and max(quiet_bar) >= 4          # treble strings still played in the verse
+
+
+# ----------------------------------------------------------------- v0.3.1: genre styles
+GENRES = ["blues_shuffle", "soul", "hiphop", "lofi", "jazz", "classical", "bossa_nova",
+          "reggae", "country", "funk", "rock"]
+
+
+def test_all_genres_exist_and_play_in_4_4_and_3_4():
+    three = MidiData([Note(b * 3.0, 2.9, p, 80) for b in range(8) for p in (60, 64, 67)], 90.0, (3, 4), 480)
+    for g in GENRES:
+        assert g in STYLES, g
+        for data in (verse_chorus(), three):
+            for seed in range(4):
+                res = process(data, Options(style=g, seed=seed, variation=1.0))
+                assert res.notes, g
+                by = {}
+                for n in res.notes:
+                    assert n.pitch == TUNING[n.string] + n.fret
+                    by.setdefault(n.pitch, []).append(n)
+                for lst in by.values():
+                    lst.sort(key=lambda n: n.start)
+                    for a, b in zip(lst, lst[1:]):
+                        assert a.start + a.dur <= b.start + 1e-9, (g, seed)
+
+
+def test_genre_chord_colours_and_switch_off():
+    assert progression_text(process(block_chords(), Options(style="jazz")).chords) == "Cmaj7 | Gmaj7 | Am7 | Fmaj7"
+    assert progression_text(process(block_chords(), Options(style="blues_shuffle")).chords) == "C7 | G7 | Am7 | F7"
+    assert progression_text(process(block_chords(), Options(style="jazz", genre_chords=False)).chords) == "C | G | Am | F"
+
+
+def test_blues_is_swung_and_hiphop_is_behind_the_beat():
+    d = block_chords()
+    blues = process(d, Options(style="blues_shuffle", variation=0, timing_ms=0))
+    off = [n.start % 1.0 for n in blues.notes if n.string == 5 and 0.3 < (n.start % 1.0) < 0.9]
+    assert off and abs(sum(off) / len(off) - 0.667) < 0.08          # off-beats land on the triplet, not at 0.5
+    hip = process(d, Options(style="hiphop", variation=0, timing_ms=0))
+    first = min(n.start for n in hip.notes)
+    assert first > 0.025                                             # lays back ~18 ms at 100 BPM (0.03 beat)
+
+
+def test_chop_styles_are_short_and_ring_styles_are_long():
+    d = block_chords()
+    for g in ("reggae", "funk", "jazz"):
+        res = process(d, Options(style=g, variation=0))
+        assert sum(n.dur for n in res.notes) / len(res.notes) < 0.6, g
+    for g in ("hiphop", "lofi", "classical"):
+        res = process(d, Options(style=g, variation=0))
+        assert sum(n.dur for n in res.notes) / len(res.notes) > 1.0, g
+
+
+def test_same_string_hits_at_the_same_moment_collapse():
+    from guitarist.engine import fix_overlaps
+    notes = [Note(5.0, 0.5, 60, 40), Note(5.01, 0.5, 60, 90), Note(6.0, 1.0, 60, 70)]
+    fix_overlaps(notes)
+    assert len(notes) == 2 and notes[0].vel in (40, 90) and max(n.vel for n in notes) == 90

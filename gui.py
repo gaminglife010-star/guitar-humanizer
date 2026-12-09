@@ -118,8 +118,13 @@ class App(tk.Tk):
         row = ttk.Frame(opt)
         row.pack(fill="x", **pad)
         ttk.Label(row, text="Style").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(row, textvariable=self.style_var, values=list(STYLES), state="readonly",
-                     width=18).grid(row=0, column=1, padx=6)
+        style_box = ttk.Combobox(row, textvariable=self.style_var, values=list(STYLES), state="readonly",
+                                 width=20)
+        style_box.grid(row=0, column=1, padx=6)
+        self.style_hint = tk.StringVar(value=STYLES[self.style_var.get()].description)
+        self.style_var.trace_add("write", self._style_changed)
+        ttk.Label(row, textvariable=self.style_hint, foreground="#4a5170").grid(
+            row=1, column=0, columnspan=9, sticky="w", pady=(2, 0))
         ttk.Label(row, text="Mode").grid(row=0, column=2, sticky="w")
         ttk.Combobox(row, textvariable=self.mode_var, values=["rebuild", "humanize"], state="readonly",
                      width=10).grid(row=0, column=3, padx=6)
@@ -143,6 +148,9 @@ class App(tk.Tk):
         self.energy_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(sl, text="Follow the song's loud and quiet parts",
                         variable=self.energy_var).grid(row=4, column=4, columnspan=3, sticky="w")
+        self.genre_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(sl, text="Use the genre's chord colours (jazz maj7, blues 7th, lo-fi 7ths...)",
+                        variable=self.genre_var).grid(row=5, column=0, columnspan=5, sticky="w")
         self.ext_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(sl, text="Allow sus / add9 chords",
                         variable=self.ext_var).grid(row=4, column=7, columnspan=3, sticky="w")
@@ -186,6 +194,9 @@ class App(tk.Tk):
         sb.pack(fill="x")
         self.tab.bind("<Button-1>", self._tab_click)
 
+    def _style_changed(self, *_args):
+        self.style_hint.set(STYLES[self.style_var.get()].description)
+
     def _slider(self, parent, label, lo, hi, col, default=None):
         ttk.Label(parent, text=label).grid(row=0, column=col * 2, sticky="w", padx=(0, 4))
         var = tk.DoubleVar(value=(lo + hi) / 4 if default is None else default)
@@ -225,7 +236,7 @@ class App(tk.Tk):
                        chord_beats=float(self.chord_var.get()), bpm=bpm,
                        prefer_open=self.open_var.get(), keyswitches=ks,
                        follow_energy=self.energy_var.get(), variation=self.variation.get() / 100.0,
-                       extended_chords=self.ext_var.get())
+                       extended_chords=self.ext_var.get(), genre_chords=self.genre_var.get())
         if not self.use_style_defaults.get():
             opts.strum_ms = self.strum.get()
             opts.timing_ms = self.timing.get()
