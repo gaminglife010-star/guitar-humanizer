@@ -132,7 +132,7 @@ class App(tk.Tk):
             self.in_var.set(path)
             self.status.set("Ready.")
 
-    def _options(self):
+    def _make_options(self):
         ks = {}
         for part in self.ks_var.get().replace(";", ",").split(","):
             part = part.strip()
@@ -161,7 +161,7 @@ class App(tk.Tk):
             messagebox.showwarning("Guitar Humanizer", "Choose an input file first (Browse, or paste its path).")
             return
         try:
-            opts = self._options()
+            opts = self._make_options()
         except ValueError as exc:
             messagebox.showerror("Guitar Humanizer", str(exc))
             return
