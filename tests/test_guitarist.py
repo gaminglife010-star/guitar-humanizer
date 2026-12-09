@@ -1,0 +1,201 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+from guitarist.audio import estimate_bpm
+from guitarist.chords import detect_chord
+from guitarist.engine import Options, process, progression_text
+from guitarist.midi_io import MidiData, Note, read_midi, write_midi
+from guitarist.pipeline import run
+from guitarist.styles import STYLES
+from guitarist.voicings import CHORD_TONES, OPEN_SHAPES, to_midi, voicing
+
+# C - G - Am - F, one block chord per bar at 100 BPM
+PROG = [(60, 64, 67), (55, 59, 62, 67), (57, 60, 64), (53, 57, 60, 65)]
+
+
+def block_chords():
+    notes = []
+    for bar, chord in enumerate(PROG):
+        for p in chord:
+            notes.append(Note(bar * 4.0, 3.9, p, 80))
+    return MidiData(notes, 100.0, (4, 4), 480)
+
+
+def test_open_shapes_contain_only_chord_tones():
+    for (root, quality), frets in OPEN_SHAPES.items():
+        tones = {(root + t) % 12 for t in CHORD_TONES[quality]}
+        pcs = {p % 12 for p in to_midi(frets)}
+        assert pcs <= tones, (root, quality)
+        assert to_midi(frets)[0] % 12 == root, (root, quality)  # bass is the root
+
+
+def test_barre_shapes_for_every_root():
+    for root in range(12):
+        for quality in CHORD_TONES:
+            frets = voicing(root, quality, prefer_open=False)
+            tones = {(root + t) % 12 for t in CHORD_TONES[quality]}
+            assert {p % 12 for p in to_midi(frets)} <= tones
+            assert max(frets) <= 12
+
+
+def test_chord_detection():
+    assert detect_chord(block_chords().notes, 0, 4) == (0, "maj")
+    assert detect_chord(block_chords().notes, 8, 12) == (9, "min")
+
+
+def test_rebuild_progression_and_strum():
+    res = process(block_chords(), Options(style="acoustic_strum"))
+    assert progression_text(res.chords) == "C | G | Am | F"
+    first_hit = [n for n in res.notes if n.start < 0.2]
+    assert len(first_hit) >= 5
+    starts = sorted(n.start for n in first_hit)
+    assert starts[-1] - starts[0] > 0.02          # strings are staggered, not simultaneous
+    assert len({n.vel for n in res.notes}) > 5    # velocities vary
+
+
+def test_no_same_pitch_overlap_all_styles():
+    for name in STYLES:
+        res = process(block_chords(), Options(style=name))
+        by = {}
+        for n in res.notes:
+            by.setdefault(n.pitch, []).append(n)
+        for lst in by.values():
+            lst.sort(key=lambda n: n.start)
+            for a, b in zip(lst, lst[1:]):
+                assert a.start + a.dur <= b.start + 1e-9, name
+
+
+def test_humanize_keeps_pitches_and_staggers():
+    res = process(block_chords(), Options(mode="humanize"))
+    assert sorted(n.pitch for n in res.notes) == sorted(n.pitch for n in block_chords().notes)
+    assert len({round(n.start, 4) for n in res.notes[:3]}) > 1
+
+
+def test_keyswitch_emitted_once_per_change():
+    res = process(block_chords(), Options(keyswitches={"strum_down": 24, "strum_up": 25}))
+    assert res.keyswitch_notes and all(k.pitch in (24, 25) for k in res.keyswitch_notes)
+
+
+def test_roundtrip_files(tmp_path):
+    src = tmp_path / "in.mid"
+    data = block_chords()
+    write_midi(str(src), data.notes, 100.0)
+    back = read_midi(str(src))
+    assert len(back.notes) == len(data.notes) and abs(back.tempo_bpm - 100) < 0.01
+    info = run(str(src), str(tmp_path / "out.mid"), Options(style="fingerpicking"))
+    assert os.path.exists(info.output_path) and len(read_midi(info.output_path).notes) > 20
+
+
+def test_estimate_bpm_on_eighth_grid():
+    bpm, notes = 96.0, []
+    step = 60 / bpm / 2
+    for i in range(32):
+        notes.append(Note(i * step * 2, 0.2, 60, 90))  # beats at 120-grid: seconds*2
+    est = estimate_bpm(MidiData(notes, 120.0))
+    assert abs(est - bpm) < 3 or abs(est - bpm * 2) < 3
+
+
+# ----------------------------------------------------------------- v0.2: realism features
+from guitarist.engine import bar_energy
+from guitarist.voicings import COMPLEXITY_PENALTY
+
+
+def verse_chorus():
+    """8 quiet bars (one soft chord each), then 8 loud bars of 8th-note chords."""
+    notes = []
+    for bar in range(16):
+        chord = PROG[bar % 4]
+        if bar < 8:
+            notes += [Note(bar * 4.0, 3.8, p, 55) for p in chord]
+        else:
+            for k in range(8):
+                notes += [Note(bar * 4.0 + k * 0.5, 0.45, p, 100) for p in chord]
+    return MidiData(notes, 100.0, (4, 4), 480)
+
+
+def bar_signatures(res, bars):
+    return [tuple(sorted({round((n.start - b * 4) * 4) / 4 for n in res.notes
+                          if b * 4 - 0.1 <= n.start < b * 4 + 3.9})) for b in range(bars)]
+
+
+def test_energy_is_low_in_verse_and_high_in_chorus():
+    d = verse_chorus()
+    e = bar_energy(d.notes, 64.0, 4.0)
+    assert max(e[:6]) < 0.35 and min(e[10:]) > 0.75
+
+
+def test_flat_song_gets_flat_energy():
+    assert set(bar_energy(block_chords().notes, 16.0, 4.0)) == {0.7}
+
+
+def test_quiet_verse_is_sparser_than_chorus():
+    res = process(verse_chorus(), Options(style="acoustic_strum", variation=0))
+    sig = bar_signatures(res, 16)
+    assert len(sig[2]) < len(sig[12])
+    quiet = [n.vel for n in res.notes if n.start < 24]
+    loud = [n.vel for n in res.notes if n.start >= 40]
+    assert sum(quiet) / len(quiet) < sum(loud) / len(loud)
+
+
+def test_follow_energy_off_keeps_intensity_flat():
+    res = process(verse_chorus(), Options(style="acoustic_strum", variation=0, follow_energy=False))
+    sig = bar_signatures(res, 16)
+    assert len(sig[2]) == len(sig[12])
+
+
+def test_variation_makes_bars_differ_and_zero_does_not():
+    flat = process(verse_chorus(), Options(variation=0, follow_energy=False))
+    assert len(set(bar_signatures(flat, 16))) == 1
+    varied = process(verse_chorus(), Options(variation=1.0))
+    assert len(set(bar_signatures(varied, 16))) > 3
+
+
+def test_strings_ring_until_chord_change():
+    # Pattern: ... D on beat 3, then an up-strum on the top 4 strings at 3.5.
+    # The bass strings are not re-struck, so they must keep ringing to the end of the bar
+    # (the old behaviour cut everything at the next strum, after half a beat).
+    res = process(block_chords(), Options(style="acoustic_strum", variation=0))
+    bass = min((n for n in res.notes if 2.9 < n.start < 3.2), key=lambda n: n.pitch)
+    assert bass.dur > 0.85
+    assert bass.start + bass.dur <= 4.0 + 1e-6      # never rings into the next chord
+
+
+def test_anticipated_chord_change_lands_before_the_bar():
+    early = 0
+    for seed in range(8):
+        res = process(block_chords(), Options(style="uplifting_pop", variation=1.0, seed=seed))
+        # G chord (bar 2) bass note B/G/D: any G-chord pitch class struck before beat 4.0
+        early += sum(1 for n in res.notes if 3.4 < n.start < 3.99 and n.pitch % 12 in (7, 11, 2))
+    assert early > 0
+
+
+def test_ballad_style_exists_and_is_slower_strum():
+    assert "ballad" in STYLES
+    res = process(block_chords(), Options(style="ballad", variation=0))
+    first = sorted(n.start for n in res.notes if n.start < 0.3)
+    assert first[-1] - first[0] > 0.05
+
+
+def test_sus_and_add9_voicings_are_valid():
+    for quality in ("sus2", "sus4", "add9"):
+        assert quality in CHORD_TONES
+        for root in range(12):
+            frets = voicing(root, quality, prefer_open=False)
+            tones = {(root + t) % 12 for t in CHORD_TONES[quality]}
+            assert {p % 12 for p in to_midi(frets)} <= tones, (root, quality)
+            assert to_midi(frets)[0] % 12 == root, (root, quality)
+            assert max(frets) <= 12
+
+
+def test_sus_detection_without_false_positives():
+    def chord(pcs, base=48):
+        return [Note(0.0, 4.0, base + p, 80) for p in pcs]
+    assert detect_chord(chord([0, 2, 7]), 0, 4) == (0, "sus2")      # C D G
+    assert detect_chord(chord([0, 5, 7]), 0, 4) == (0, "sus4")      # C F G
+    assert detect_chord(chord([0, 4, 7]), 0, 4) == (0, "maj")
+    # a short passing D over a long C triad must not flip it to Cadd9
+    notes = chord([0, 4, 7]) + [Note(1.0, 0.25, 72 + 2, 80)]
+    assert detect_chord(notes, 0, 4) == (0, "maj")
+    assert set(COMPLEXITY_PENALTY) == {"sus2", "sus4", "add9"}

@@ -1,0 +1,94 @@
+# Guitar Humanizer
+
+Turn raw MIDI (or guitar audio) into a MIDI part that **plays like a real guitarist**, so
+sample libraries like Ample Guitar stop sounding like a beginner.
+
+## Why audio-to-MIDI guitar sounds fake
+
+| Raw MIDI problem | What this app does |
+|---|---|
+| All chord notes hit at the same instant | Staggers strings 5-60 ms, down and up strums |
+| Same velocity everywhere | Accents beats, softer up-strums, random variation |
+| Perfect grid timing | Small timing looseness and optional swing |
+| Wrong voicings | Detects chords, plays real open and barre shapes |
+| Notes cut off or overlapping | Rings like a real guitar until the chord changes; a re-struck string cuts its old note |
+| Same pattern every bar (robotic) | Fills at the end of phrases, chord changes landed on the last upstroke, occasional missed ghost strums |
+| Verse and chorus sound identical | Follows the loud/quiet parts of your source: sparse soft strums in quiet bars, full strums in loud ones |
+
+## Install (Windows PowerShell)
+
+```powershell
+git clone https://github.com/YOUR_USERNAME/guitar-humanizer.git
+cd guitar-humanizer
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+# optional, for audio input (.wav/.mp3/.flac):
+pip install -r requirements-audio.txt
+```
+
+Tkinter ships with the python.org installer for Windows (tick "tcl/tk" when installing).
+
+## Use
+
+**GUI (Phase 2):**
+
+```powershell
+python gui.py
+```
+
+1. Browse to a `.mid` (or audio) file.
+2. Pick a style and mode.
+3. Click **Make it play like a guitarist**.
+4. Drag `<yourfile>_guitar.mid` onto a track with your guitar instrument.
+
+**Command line (Phase 1):**
+
+```powershell
+python -m guitarist song.mid --style acoustic_strum
+python -m guitarist song.wav --style fingerpicking --bpm 92
+python -m guitarist song.mid --mode humanize --strum-ms 14
+python -m guitarist song.mid --style ballad --variation 0.8
+python -m guitarist song.mid --no-follow-energy --variation 0   # same intensity every bar, no fills
+python -m guitarist song.mid --keyswitch strum_down=24 --keyswitch strum_up=25
+```
+
+## Styles and modes
+
+| Style | Feel |
+|---|---|
+| `acoustic_strum` | Classic folk/pop strum, D - D U - U D U |
+| `fingerpicking` | Gentle arpeggio, strings ring together |
+| `uplifting_pop` | Bright, driving 16th-feel strum |
+| `ballad` | Slow, soft strum that lets the chord ring |
+
+| Mode | Does |
+|---|---|
+| `rebuild` | Detects chords per bar and replays them with the style's pattern (best for strummed or AI-generated parts) |
+| `humanize` | Keeps your exact notes; adds strum stagger, timing, velocity, legato, folds notes into guitar range |
+
+## Notes
+
+- **Audio input:** the tempo guess is rough. Pass `--bpm` (GUI: BPM box) for best results. Clean solo guitar converts far better than a full mix.
+- **Keyswitches:** every Ample library maps articulations differently. See `profiles/ample_guitar_m.json`, fill in the note numbers from your plugin, and pass them with `--keyswitch` or in the GUI.
+- **Chord types:** major, minor, 7, maj7, min7, sus2, sus4, add9. Slash chords are not detected yet.
+- **Windows exe:** GitHub Actions builds `GuitarHumanizer.exe` (see `.github/workflows/build.yml`). It handles MIDI only; audio import needs `basic-pitch`, so run from source for that, or convert audio to MIDI in your DAW first.
+- Time signatures: 4/4 and 3/4 patterns included.
+
+## Roadmap
+
+- [x] Phase 1: engine + CLI
+- [x] Phase 2: GUI with piano-roll preview
+- [ ] Audio preview inside the app (FluidSynth + soundfont)
+- [x] Ballad style, sus/add9 chords, dynamics that follow the song, phrase fills
+- [ ] More styles: country, reggae chop, lead-line slides and hammer-ons
+- [ ] Phase 3: VST3 plugin (JUCE) so it runs live in your DAW
+
+## Develop
+
+```powershell
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+MIT licensed.

@@ -1,0 +1,7 @@
+{
+  "_note": "Open Ample Guitar's keyswitch display, find the note numbers, and fill them in. Leave null to skip. Use with the GUI keyswitch box or: --keyswitch strum_down=NOTE",
+  "strum_down": null,
+  "strum_up": null,
+  "mute": null,
+  "pick": null
+}

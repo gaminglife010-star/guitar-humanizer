@@ -1,0 +1,2 @@
+# Optional: audio -> MIDI (Spotify Basic Pitch). Needed only for .wav/.mp3/.flac input.
+basic-pitch
