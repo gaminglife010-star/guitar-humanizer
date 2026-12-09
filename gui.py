@@ -11,7 +11,12 @@ from guitarist.midi_io import read_midi
 from guitarist.pipeline import default_output_path, run
 from guitarist.styles import STYLES
 
-FILETYPES = [("MIDI or audio", "*.mid *.midi *.wav *.mp3 *.flac *.ogg *.m4a"), ("All files", "*.*")]
+FILETYPES = [
+    ("MIDI or audio", ("*.mid", "*.midi", "*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a")),
+    ("MIDI files", ("*.mid", "*.midi")),
+    ("Audio files", ("*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a")),
+    ("All files", "*.*"),
+]
 PX_PER_BEAT = 36
 ROLL_H = 230
 LOW, HIGH = 36, 92
@@ -24,6 +29,12 @@ class App(tk.Tk):
         self.geometry("980x640")
         self.out_path = None
         self._build()
+
+    def report_callback_exception(self, exc, val, tb):
+        """The windowed .exe has no console, so show any hidden error in a message box."""
+        import traceback
+        text = "".join(traceback.format_exception(exc, val, tb))
+        messagebox.showerror("Guitar Humanizer - error", text[-1500:])
 
     # ---------------------------------------------------------------- layout
     def _build(self):
@@ -105,7 +116,18 @@ class App(tk.Tk):
 
     # ---------------------------------------------------------------- actions
     def browse(self):
-        path = filedialog.askopenfilename(filetypes=FILETYPES)
+        self.update_idletasks()
+        start = os.path.dirname(self.in_var.get().strip().strip('"')) or os.path.expanduser("~")
+        try:
+            path = filedialog.askopenfilename(parent=self, title="Choose a MIDI or audio file",
+                                              initialdir=start, filetypes=FILETYPES)
+        except Exception as exc:  # fall back to a plain dialog if the typed list is rejected
+            try:
+                path = filedialog.askopenfilename(parent=self, title="Choose a MIDI or audio file")
+            except Exception as exc2:
+                messagebox.showerror("Guitar Humanizer", f"Could not open the file dialog:\n{exc}\n{exc2}\n\n"
+                                     "You can paste the file path into the Input box instead.")
+                return
         if path:
             self.in_var.set(path)
             self.status.set("Ready.")
@@ -133,9 +155,10 @@ class App(tk.Tk):
         return opts
 
     def convert(self):
-        path = self.in_var.get().strip()
+        path = self.in_var.get().strip().strip('"').strip("'")   # "Copy as path" adds quotes
+        self.in_var.set(path)
         if not path or not os.path.exists(path):
-            messagebox.showwarning("Guitar Humanizer", "Choose an input file first.")
+            messagebox.showwarning("Guitar Humanizer", "Choose an input file first (Browse, or paste its path).")
             return
         try:
             opts = self._options()
