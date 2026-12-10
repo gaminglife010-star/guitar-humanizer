@@ -34,6 +34,8 @@ def main(argv=None) -> int:
     p.add_argument("--no-open-chords", action="store_true", help="always use barre shapes")
     p.add_argument("--variation", type=float, default=0.5,
                    help="0 - 1: fills, anticipated chord changes, dropped ghost strums (rebuild mode)")
+    p.add_argument("--audio-nudge", type=int, default=0, choices=[0, 1, 2, 3],
+                   help="audio input: move the detected bar start forward by this many beats")
     p.add_argument("--plain-chords", action="store_true",
                    help="ignore the style's chord colours (jazz maj7, blues 7th ...) and keep the detected chords")
     p.add_argument("--extended-chords", action="store_true", help="also detect sus2 / sus4 / add9 chords")
@@ -48,7 +50,7 @@ def main(argv=None) -> int:
                    timing_ms=a.timing_ms, vel_var=a.vel_var, swing=a.swing,
                    prefer_open=not a.no_open_chords, bpm=a.bpm, seed=a.seed,
                    variation=a.variation, follow_energy=not a.no_follow_energy,
-                   extended_chords=a.extended_chords, genre_chords=not a.plain_chords,
+                   extended_chords=a.extended_chords, audio_nudge=a.audio_nudge, genre_chords=not a.plain_chords,
                    keyswitches=parse_keyswitches(a.keyswitch))
     try:
         info = run(a.input, a.output, opts)

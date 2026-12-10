@@ -88,10 +88,10 @@ Genre styles also colour the chords (jazz/lo-fi/soul/hip-hop get maj7 and m7, bl
 
 ## Notes
 
-- **Audio input:** the tempo guess is rough. Pass `--bpm` (GUI: BPM box) for best results. Clean solo guitar converts far better than a full mix.
+- **Audio input (works in the exe):** in Rebuild mode the app listens to the audio and finds the tempo, where each bar starts, the chords, and how loud/busy each bar is, then plays a new guitar part over that. It reads `.wav`, `.mp3`, `.flac`, `.ogg` (not `.m4a`). It does *not* transcribe a lead line note by note. 4/4 only. If the bar start is a beat or two off, change **Audio bar start** (+1/+2/+3 beats). The saved MIDI is offset so it lines up with the audio at 0:00. Humanize mode on audio still needs `basic-pitch` (run from source).
 - **Keyswitches:** every Ample library maps articulations differently. See `profiles/ample_guitar_m.json`, fill in the note numbers from your plugin, and pass them with `--keyswitch` or in the GUI.
 - **Chord types:** major, minor, 7, maj7, min7. Tick *Allow sus / add9 chords* (CLI `--extended-chords`) to also detect sus2, sus4, add9. Slash chords are not detected yet.
-- **Windows exe:** GitHub Actions builds `GuitarHumanizer.exe` (see `.github/workflows/build.yml`). It handles MIDI only; audio import needs `basic-pitch`, so run from source for that, or convert audio to MIDI in your DAW first.
+- **Windows exe:** GitHub Actions builds `GuitarHumanizer.exe` (see `.github/workflows/build.yml`). It handles MIDI files and audio files (Rebuild mode). Humanize mode on audio needs `basic-pitch`, so run from source for that.
 - Time signatures: 4/4 and 3/4 patterns included.
 
 ## Roadmap

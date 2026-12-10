@@ -111,7 +111,7 @@ def verse_chorus():
             notes += [Note(bar * 4.0, 3.8, p, 55) for p in chord]
         else:
             for k in range(8):
-                notes += [Note(bar * 4.0 + k * 0.5, 0.45, p, 100) for p in chord]
+                notes += [Note(bar * 4.0 + k * 0.5, 0.45, p, 100 if k % 2 == 0 else 72) for p in chord]   # beats accented
     return MidiData(notes, 100.0, (4, 4), 480)
 
 
@@ -329,3 +329,90 @@ def test_same_string_hits_at_the_same_moment_collapse():
     notes = [Note(5.0, 0.5, 60, 40), Note(5.01, 0.5, 60, 90), Note(6.0, 1.0, 60, 70)]
     fix_overlaps(notes)
     assert len(notes) == 2 and notes[0].vel in (40, 90) and max(n.vel for n in notes) == 90
+
+
+# ----------------------------------------------------------------- v0.4: audio input without TensorFlow
+import pytest
+
+from guitarist.audio_lite import analyze_audio
+from guitarist.midi_io import read_midi
+from guitarist.pipeline import run as run_pipeline
+
+
+def synth_song_wav(path, bpm=100.0, lead_beats=0.0, bars=16):
+    """A quiet verse then a loud chorus of C - G - Am - F, played by the built-in guitar synth."""
+    notes = []
+    for bar in range(bars):
+        chord = PROG[bar % 4]
+        if bar < bars // 2:
+            notes += [Note(bar * 4.0, 3.8, p, 55) for p in chord]
+        else:
+            for k in range(8):
+                notes += [Note(bar * 4.0 + k * 0.5, 0.45, p, 100 if k % 2 == 0 else 72) for p in chord]   # beats accented
+    for n in notes:
+        n.start += lead_beats
+    write_wav(str(path), render(notes, bpm))
+
+
+@pytest.mark.parametrize("bpm,lead", [(100.0, 0.0), (84.0, 0.0), (92.0, 2.0)])
+def test_audio_tempo_bar_start_and_chords(tmp_path, bpm, lead):
+    wav = tmp_path / "song.wav"
+    synth_song_wav(wav, bpm, lead)
+    data, info = analyze_audio(str(wav))
+    assert abs(info.bpm - bpm) < 1.5
+    assert abs(info.first_bar_sec - lead * 60.0 / bpm) < 0.08           # finds where bar 1 really starts
+    res = process(data, Options(style="acoustic_strum", bpm=info.bpm, genre_chords=False))
+    assert progression_text(res.chords[:8]) == "C | G | Am | F | C | G | Am | F"
+
+
+def test_audio_energy_follows_verse_and_chorus(tmp_path):
+    wav = tmp_path / "song.wav"
+    synth_song_wav(wav)
+    data, _ = analyze_audio(str(wav))
+    assert max(data.energy[1:6]) < 0.35 and min(data.energy[10:15]) > 0.7
+
+
+def test_audio_flac_and_nudge(tmp_path):
+    sf = pytest.importorskip("soundfile")
+    wav = tmp_path / "song.wav"
+    synth_song_wav(wav)
+    audio, sr = sf.read(str(wav))
+    flac = tmp_path / "song.flac"
+    sf.write(str(flac), audio, sr)
+    d0, i0 = analyze_audio(str(flac))
+    d1, i1 = analyze_audio(str(flac), nudge=1)
+    assert abs(i0.bpm - 100.0) < 1.5
+    assert abs((i1.first_bar_sec - i0.first_bar_sec) - 0.6) < 0.05      # one beat later at 100 BPM
+
+
+def test_audio_errors_are_friendly(tmp_path):
+    short = tmp_path / "short.wav"
+    write_wav(str(short), np.zeros(SR, dtype=np.float32) + 0.1)
+    with pytest.raises(RuntimeError, match="too short"):
+        analyze_audio(str(short))
+    silent = tmp_path / "silent.wav"
+    write_wav(str(silent), np.zeros(SR * 10, dtype=np.float32))
+    with pytest.raises(RuntimeError, match="silent"):
+        analyze_audio(str(silent))
+
+
+def test_pipeline_audio_midi_lines_up_with_the_audio(tmp_path):
+    wav = tmp_path / "song.wav"
+    synth_song_wav(wav, 100.0, lead_beats=2.0)                          # song starts 2 beats (1.2 s) in
+    out = tmp_path / "out.mid"
+    info = run_pipeline(str(wav), str(out), Options(style="acoustic_strum"))
+    assert info.audio_info is not None and abs(info.lead_beats - 2.0) < 0.15
+    written = read_midi(str(out))
+    assert abs(min(n.start for n in written.notes) - 2.0) < 0.2          # guitar starts where the audio does
+
+
+def test_humanize_mode_with_audio_explains_itself(tmp_path):
+    try:
+        import basic_pitch  # noqa: F401
+        pytest.skip("basic-pitch is installed")
+    except ImportError:
+        pass
+    wav = tmp_path / "song.wav"
+    synth_song_wav(wav)
+    with pytest.raises(RuntimeError, match="Rebuild|basic-pitch"):
+        run_pipeline(str(wav), str(tmp_path / "o.mid"), Options(mode="humanize"))

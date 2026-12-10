@@ -1,2 +1,3 @@
-# Optional: audio -> MIDI (Spotify Basic Pitch). Needed only for .wav/.mp3/.flac input.
+# Optional: note-by-note audio transcription for Humanize mode (source install only, large download).
+# Rebuild mode reads audio without it.
 basic-pitch

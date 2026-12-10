@@ -28,6 +28,7 @@ class Options:
     bpm: Optional[float] = None           # output tempo (audio input: used to re-time the notes)
     seed: Optional[int] = 1
     follow_energy: bool = True            # rebuild: quieter/sparser where the source is, fuller in loud parts
+    audio_nudge: int = 0                  # audio input: move the detected bar start forward by 0-3 beats
     genre_chords: bool = True             # rebuild: use the style's chord colours (jazz maj7, blues 7th ...)
     extended_chords: bool = False         # rebuild: allow sus2 / sus4 / add9 chords (off = plain chords only)
     variation: float = 0.5                # rebuild: 0..1 fills, anticipated chord changes, dropped ghost strums
@@ -157,7 +158,13 @@ def rebuild(data: MidiData, opts: Options) -> Result:
     step_len = bpb / steps
     top_vel = max(v for _, _, v in pattern)
     has_strums = any(k in ("D", "U") for _, k, _ in pattern)
-    energy = bar_energy(data.notes, total, bpb) if opts.follow_energy else None
+    if not opts.follow_energy:
+        energy = None
+    elif data.energy:          # measured from the audio itself
+        nb = int(round(total / bpb))
+        energy = (list(data.energy) + [data.energy[-1]] * nb)[:nb]
+    else:
+        energy = bar_energy(data.notes, total, bpb)
 
     def span_at(t: float) -> Optional[ChordSpan]:
         for s in chords:

@@ -15,15 +15,14 @@ from tkinter import filedialog, messagebox, ttk
 
 from guitarist.engine import Options, progression_text
 from guitarist.fretboard import STRING_NAMES, assign_strings, note_name
-from guitarist.midi_io import write_midi
-from guitarist.pipeline import default_output_path, run
+from guitarist.pipeline import default_output_path, run, save_midi as write_guitar_midi
 from guitarist.player import Player
 from guitarist.styles import STYLES
 
 FILETYPES = [
-    ("MIDI or audio", ("*.mid", "*.midi", "*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a")),
+    ("MIDI or audio", ("*.mid", "*.midi", "*.wav", "*.mp3", "*.flac", "*.ogg")),
     ("MIDI files", ("*.mid", "*.midi")),
-    ("Audio files", ("*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a")),
+    ("Audio files", ("*.wav", "*.mp3", "*.flac", "*.ogg")),
     ("All files", "*.*"),
 ]
 
@@ -124,7 +123,7 @@ class App(tk.Tk):
         self.style_hint = tk.StringVar(value=STYLES[self.style_var.get()].description)
         self.style_var.trace_add("write", self._style_changed)
         ttk.Label(row, textvariable=self.style_hint, foreground="#4a5170").grid(
-            row=1, column=0, columnspan=9, sticky="w", pady=(2, 0))
+            row=1, column=0, columnspan=6, sticky="w", pady=(2, 0))
         ttk.Label(row, text="Mode").grid(row=0, column=2, sticky="w")
         ttk.Combobox(row, textvariable=self.mode_var, values=["rebuild", "humanize"], state="readonly",
                      width=10).grid(row=0, column=3, padx=6)
@@ -134,6 +133,10 @@ class App(tk.Tk):
         ttk.Label(row, text="BPM (blank = auto)").grid(row=0, column=6, sticky="w")
         ttk.Entry(row, textvariable=self.bpm_var, width=7).grid(row=0, column=7, padx=6)
         ttk.Checkbutton(row, text="Prefer open chords", variable=self.open_var).grid(row=0, column=8, padx=6)
+        self.nudge_var = tk.StringVar(value="auto")
+        ttk.Label(row, text="Audio bar start").grid(row=1, column=6, sticky="e", pady=(2, 0))
+        ttk.Combobox(row, textvariable=self.nudge_var, values=["auto", "+1 beat", "+2 beats", "+3 beats"],
+                     state="readonly", width=9).grid(row=1, column=7, columnspan=2, sticky="w", padx=6, pady=(2, 0))
 
         sl = ttk.Frame(opt)
         sl.pack(fill="x", **pad)
@@ -236,7 +239,8 @@ class App(tk.Tk):
                        chord_beats=float(self.chord_var.get()), bpm=bpm,
                        prefer_open=self.open_var.get(), keyswitches=ks,
                        follow_energy=self.energy_var.get(), variation=self.variation.get() / 100.0,
-                       extended_chords=self.ext_var.get(), genre_chords=self.genre_var.get())
+                       extended_chords=self.ext_var.get(), genre_chords=self.genre_var.get(),
+                       audio_nudge=0 if self.nudge_var.get() == "auto" else int(self.nudge_var.get()[1]))
         if not self.use_style_defaults.get():
             opts.strum_ms = self.strum.get()
             opts.timing_ms = self.timing.get()
@@ -257,7 +261,7 @@ class App(tk.Tk):
             return
         self.stop()
         self.go_btn.state(["disabled"])
-        self.status.set("Working... (audio files can take a minute)")
+        self.status.set("Working... (audio files take a few seconds to analyse)")
         threading.Thread(target=self._work, args=(path, opts), daemon=True).start()
 
     def _work(self, path, opts):
@@ -280,7 +284,11 @@ class App(tk.Tk):
         self.audio = None                           # re-render sound for the new result
         self.cursor_beat = 0.0
         est = " (tempo estimated)" if info.bpm_estimated else ""
-        self.status.set(f"Saved: {info.output_path}  |  {info.result.tempo_bpm:.0f} BPM{est}  |  press Play to listen")
+        extra = ""
+        if info.audio_info:
+            extra = (f"  |  audio: bar 1 starts at {max(0.0, info.audio_info.first_bar_sec):.2f} s, "
+                     f"{info.audio_info.bars} bars (wrong? try 'Audio bar start')")
+        self.status.set(f"Saved: {info.output_path}  |  {info.result.tempo_bpm:.0f} BPM{est}{extra}")
         self.chord_label.set("Chords: " + progression_text(info.result.chords) if info.result.chords else "")
         for b in (self.play_btn, self.save_btn, self.wav_btn):
             b.state(["!disabled"])
@@ -304,13 +312,12 @@ class App(tk.Tk):
     def save_midi(self):
         if not self.run_info:
             return
-        res = self.run_info.result
         base = os.path.splitext(os.path.basename(self.out_path or "guitar"))[0]
         path = filedialog.asksaveasfilename(parent=self, title="Save guitar MIDI", defaultextension=".mid",
                                             initialfile=base + ".mid", filetypes=[("MIDI file", "*.mid")])
         if not path:
             return
-        write_midi(path, res.all_notes(), res.tempo_bpm, res.time_sig, self.run_info.source.ticks_per_beat)
+        write_guitar_midi(path, self.run_info)
         self.out_path = path
         self.status.set(f"Saved MIDI: {path}")
 

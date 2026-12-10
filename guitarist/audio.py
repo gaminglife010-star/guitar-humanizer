@@ -21,9 +21,9 @@ def audio_to_midi(audio_path: str, out_midi_path: str) -> str:
     except ImportError as exc:
         if getattr(sys, "frozen", False):  # running as the Windows .exe
             raise RuntimeError(
-                "The .exe version works with MIDI files only.\n"
-                "Convert your audio to MIDI first (for example in your DAW), then open the .mid here.\n"
-                "Audio import is available when you run the app from source with basic-pitch installed."
+                "Humanize mode needs note-by-note transcription of the audio, which the .exe does not include.\n"
+                "Use Rebuild mode for audio files (it finds the chords and tempo itself),\n"
+                "or open a MIDI file in Humanize mode."
             ) from exc
         raise RuntimeError(
             "Audio import needs Basic Pitch. Install it with:\n"
