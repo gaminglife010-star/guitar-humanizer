@@ -24,6 +24,7 @@ class MidiData:
     time_sig: Tuple[int, int] = (4, 4)
     ticks_per_beat: int = 480
     energy: Optional[List[float]] = None   # per-bar loudness 0..1, set when the source is audio
+    level_db: Optional[List[float]] = None  # per-bar loudness in dB (audio input), drives velocity and silence
 
     @property
     def beats_per_bar(self) -> float:

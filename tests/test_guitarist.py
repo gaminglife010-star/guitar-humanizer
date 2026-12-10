@@ -416,3 +416,26 @@ def test_humanize_mode_with_audio_explains_itself(tmp_path):
     synth_song_wav(wav)
     with pytest.raises(RuntimeError, match="Rebuild|basic-pitch"):
         run_pipeline(str(wav), str(tmp_path / "o.mid"), Options(mode="humanize"))
+
+
+# --- audio loudness following (v0.5) ------------------------------------------------------
+def test_velocity_follows_audio_loudness_and_silent_bars_stay_silent():
+    from guitarist.engine import Options, rebuild
+    from guitarist.midi_io import MidiData, Note
+
+    notes = []
+    for bar in range(6):
+        for p in (48, 52, 55, 60, 64):
+            notes.append(Note(bar * 4.0, 3.9, p, 80))
+    data = MidiData(notes, 100.0, (4, 4), 480)
+    data.level_db = [-10.0, -10.0, -10.0, -50.0, -22.0, -10.0]   # bar 4 is silent, bar 5 is quiet
+
+    res = rebuild(data, Options(style="acoustic_strum", variation=0.0))
+
+    def in_bar(b):
+        return [n for n in res.notes if b * 4.0 - 0.05 <= n.start < (b + 1) * 4.0 - 0.05]
+
+    assert not in_bar(3), "a silent bar of the audio must stay silent"
+    loud = sum(n.vel for n in in_bar(1)) / len(in_bar(1))
+    quiet = sum(n.vel for n in in_bar(4)) / len(in_bar(4))
+    assert quiet < 0.8 * loud, (quiet, loud)

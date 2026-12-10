@@ -166,6 +166,14 @@ def rebuild(data: MidiData, opts: Options) -> Result:
     else:
         energy = bar_energy(data.notes, total, bpb)
 
+    # real loudness of each bar of the audio (dB): sets velocity directly, and keeps breaks silent
+    bar_gain = None
+    if opts.follow_energy and data.level_db:
+        nb_ = int(round(total / bpb))
+        lv = (list(data.level_db) + [data.level_db[-1]] * nb_)[:nb_]
+        ref = sorted(lv)[int(0.9 * (len(lv) - 1))]      # 90th percentile = 'full' loudness
+        bar_gain = [float(min(1.1, max(0.28, 10 ** ((v - ref) / 40.0)))) if v - ref > -30 else 0.0 for v in lv]
+
     def span_at(t: float) -> Optional[ChordSpan]:
         for s in chords:
             if s.start - 1e-6 <= t < s.end - 1e-6:
@@ -182,6 +190,10 @@ def rebuild(data: MidiData, opts: Options) -> Result:
         # strums get sparser in quiet bars; picked patterns keep every note and just play softer
         hits = _thin(pattern, e) if (energy and has_strums) else pattern
         vscale = (0.85 + 0.2 * e) if energy else 1.0
+        if bar_gain is not None:
+            if bar_gain[bi] == 0.0:
+                continue                      # the audio is (almost) silent here: play nothing
+            vscale = bar_gain[bi]
         jump = energy is not None and bi > 0 and e - energy[bi - 1] > 0.3   # section gets louder
         bar_events = []
         for step, kind, vel in hits:
@@ -209,7 +221,13 @@ def rebuild(data: MidiData, opts: Options) -> Result:
         cur = (s.root, s.quality)
         if prev is not None and cur != prev and s.root is not None:
             if not any(abs(e[0] - s.start) < 0.01 for e in events):
-                events.append((s.start, "p0" if style.sustain_beats > 0 else "D", 90, 0.0))
+                gain = 1.0
+                if bar_gain is not None:        # follow the audio's loudness here too (0 = silent bar)
+                    gain = bar_gain[min(int(s.start // bpb), len(bar_gain) - 1)]
+                elif energy:
+                    gain = 0.85 + 0.2 * energy[min(int(s.start // bpb), len(energy) - 1)]
+                if gain > 0.0:
+                    events.append((s.start, "p0" if style.sustain_beats > 0 else "D", 90 * gain, 0.0))
         prev = cur
     events.sort(key=lambda e: e[0])
 

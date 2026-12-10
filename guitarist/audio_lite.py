@@ -275,6 +275,15 @@ def _bar_energy(x: np.ndarray, sr: int, env: np.ndarray, fps: float, bar_starts:
     return [float(v) for v in np.mean(parts, axis=0)]
 
 
+def _bar_levels(x: np.ndarray, sr: int, bar_starts: List[float], bar_len: float) -> List[float]:
+    """RMS loudness of each bar in dB (full scale = 0)."""
+    out = []
+    for t in bar_starts:
+        seg = x[int(t * sr): int((t + bar_len) * sr)]
+        out.append(20 * math.log10(float(np.sqrt(np.mean(seg ** 2))) + 1e-6) if len(seg) else -120.0)
+    return out
+
+
 # --------------------------------------------------------------------------- main entry
 def analyze_audio(path: str, bpm: Optional[float] = None, chord_beats: float = 4.0,
                   downbeat: Optional[int] = None, nudge: int = 0) -> Tuple[MidiData, AudioInfo]:
@@ -352,5 +361,6 @@ def analyze_audio(path: str, bpm: Optional[float] = None, chord_beats: float = 4
 
     data = MidiData(notes, bpm_found, (4, 4), 480)
     data.energy = energy
+    data.level_db = _bar_levels(x, sr, bar_starts, 4 * spb)
     info = AudioInfo(bpm_found, bpm is None, float(beat_t[first]), dur, nbars)
     return data, info
